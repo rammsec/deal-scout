@@ -97,7 +97,6 @@ export function buildPrioritizedQueries(watchItems, city, { maxQueries = 8, isFi
 
   const inputs = [];
   const seen = new Set();
-  const dateListed = isFirstRun ? 'last_7_days' : 'last_24_hours';
 
   for (const w of sorted) {
     if (inputs.length >= maxQueries) break;
@@ -111,7 +110,7 @@ export function buildPrioritizedQueries(watchItems, city, { maxQueries = 8, isFi
       const key = q.toLowerCase();
       if (!key || seen.has(key)) continue;
       seen.add(key);
-      inputs.push({ keyword: q, city, date_listed: dateListed });
+      inputs.push({ keyword: q, city });
     }
   }
   return inputs;

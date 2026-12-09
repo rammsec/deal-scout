@@ -138,7 +138,7 @@ test('Bright Data guardrails enforce monthly safety cap and 20h cooldown', () =>
   );
   assert.equal(queries.length, 3);
   assert.equal(queries[0].keyword, 'move out sale');
-  assert.equal(queries[0].date_listed, 'last_24_hours');
+  assert.equal(queries[0].city, 'Melbourne');
 });
 
 
