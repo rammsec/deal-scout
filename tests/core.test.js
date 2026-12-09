@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { inferWatchDefaults, matchListingToWatchItem } from '../src/matching.js';
 import { scoreListingLocal } from '../src/scorer.js';
+import { buildPrioritizedQueries, checkBrightDataGuardrails } from '../src/crawlers/brightdata-fb.js';
 
 test('inferWatchDefaults auto-generates synonyms and exclusions for Sound Bar and Road Bike', () => {
   const sb = inferWatchDefaults('Sound Bar');
@@ -107,4 +108,37 @@ test('keyword search expands move out / moving sale variants including common ty
     false
   );
 });
+
+test('Bright Data guardrails enforce monthly safety cap and 20h cooldown', () => {
+  const cfg = { configured: true, monthlyBudget: 2500, minHoursBetweenRuns: 20 };
+
+  // Allowed on first run
+  assert.equal(checkBrightDataGuardrails({ records: 0, lastRunAt: null }, cfg).allowed, true);
+
+  // Blocked if run 5 hours ago (within 20h cooldown)
+  const fiveHrsAgo = new Date(Date.now() - 5 * 3600 * 1000).toISOString();
+  const cd = checkBrightDataGuardrails({ records: 32, lastRunAt: fiveHrsAgo }, cfg);
+  assert.equal(cd.allowed, false);
+  assert.match(cd.reason, /Cooldown active/);
+
+  // Blocked if monthly safety cap reached
+  const cap = checkBrightDataGuardrails({ records: 2500, lastRunAt: null }, cfg);
+  assert.equal(cap.allowed, false);
+  assert.match(cap.reason, /Monthly safety cap reached/);
+
+  // Query prioritizer caps at maxQueries and puts keyword/move-out searches first
+  const queries = buildPrioritizedQueries(
+    [
+      { name: 'TV', active: true, optional: true },
+      { name: '2-Door Fridge', active: true, optional: false },
+      { name: 'Move-Out Sales', active: true, searchType: 'keyword', keywords: ['move out sale', 'moving sale', 'house clearance'] },
+    ],
+    'Melbourne',
+    { maxQueries: 3, isFirstRun: false }
+  );
+  assert.equal(queries.length, 3);
+  assert.equal(queries[0].keyword, 'move out sale');
+  assert.equal(queries[0].date_listed, 'last_24_hours');
+});
+
 

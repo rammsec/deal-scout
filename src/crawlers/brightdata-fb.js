@@ -1,11 +1,22 @@
+import { getBrightDataUsage, recordBrightDataUsage } from '../db.js';
 import { sleep } from './http.js';
 
 const BRIGHTDATA_API = 'https://api.brightdata.com/datasets/v3';
 const MARKETPLACE_DATASET_ID = 'gd_lvt9iwuh6fbcwmx1a';
 
+// Conservative defaults to stay well inside Bright Data's 5,000 free credits/month
+export function getBrightDataBudgetConfig() {
+  return {
+    monthlyBudget: Math.max(50, Number(process.env.BRIGHTDATA_MONTHLY_BUDGET) || 2500),
+    limitPerInput: Math.max(1, Math.min(10, Number(process.env.BRIGHTDATA_LIMIT_PER_ITEM) || 4)),
+    maxQueriesPerRun: Math.max(1, Math.min(15, Number(process.env.BRIGHTDATA_MAX_QUERIES_PER_RUN) || 8)),
+    minHoursBetweenRuns: Math.max(0, Number(process.env.BRIGHTDATA_MIN_HOURS_BETWEEN_RUNS) || 20),
+    configured: Boolean(process.env.BRIGHTDATA_API_TOKEN),
+  };
+}
+
 function extractCity(suburb) {
   const s = String(suburb || 'Melbourne').trim();
-  // Bright Data Marketplace search expects a major city name (e.g., "Melbourne")
   if (/melbourne|blackburn|box hill|nunawading|mitcham|burwood|doncaster|clayton|vic/i.test(s)) {
     return 'Melbourne';
   }
@@ -47,49 +58,104 @@ async function bdRequest(path, token, body = null) {
 }
 
 /**
- * Optional Facebook Marketplace crawler powered by Bright Data Datasets v3 API.
- * Requires BRIGHTDATA_API_TOKEN in .env (new accounts get 5,000 free credits/month).
- * No Facebook login, cookies, or browser automation required.
+ * Checks whether a Bright Data run is allowed under monthly budget & cooldown guardrails.
  */
-export async function crawlBrightDataFacebook(source, watchItems, settings = {}) {
-  const token = process.env.BRIGHTDATA_API_TOKEN;
-  if (!token) {
+export function checkBrightDataGuardrails(usage, config, { nowMs = Date.now(), force = false } = {}) {
+  if (!config.configured) {
+    return { allowed: false, reason: 'BRIGHTDATA_API_TOKEN not set' };
+  }
+  const remaining = config.monthlyBudget - (usage.records || 0);
+  if (remaining <= 0) {
+    return {
+      allowed: false,
+      reason: `Monthly safety cap reached (${usage.records}/${config.monthlyBudget} records). Resets next month.`,
+    };
+  }
+  if (!force && usage.lastRunAt && config.minHoursBetweenRuns > 0) {
+    const elapsedHrs = (nowMs - new Date(usage.lastRunAt).getTime()) / 3600000;
+    if (elapsedHrs < config.minHoursBetweenRuns) {
+      const waitHrs = (config.minHoursBetweenRuns - elapsedHrs).toFixed(1);
+      return {
+        allowed: false,
+        reason: `Cooldown active (last FB Marketplace API run was ${elapsedHrs.toFixed(1)}h ago; next allowed in ${waitHrs}h to protect 5,000/mo quota).`,
+      };
+    }
+  }
+  return { allowed: true, remaining };
+}
+
+/**
+ * Selects up to maxQueriesPerRun prioritized queries (keyword/move-out searches + core non-optional items first).
+ */
+export function buildPrioritizedQueries(watchItems, city, { maxQueries = 8, isFirstRun = true } = {}) {
+  const active = watchItems.filter((w) => w.active && w.fbEnabled !== false);
+  // Prioritize keyword/sale searches first, then non-optional products, then optional products
+  const sorted = [...active].sort((a, b) => {
+    const rank = (w) => (w.searchType === 'keyword' ? 0 : w.optional ? 2 : 1);
+    return rank(a) - rank(b);
+  });
+
+  const inputs = [];
+  const seen = new Set();
+  const dateListed = isFirstRun ? 'last_7_days' : 'last_24_hours';
+
+  for (const w of sorted) {
+    if (inputs.length >= maxQueries) break;
+    const queries =
+      w.searchType === 'keyword'
+        ? (w.keywords || [w.name]).slice(0, 2)
+        : [w.name.replace(/\s*\(.*?\)\s*/g, '').trim()];
+
+    for (const q of queries) {
+      if (inputs.length >= maxQueries) break;
+      const key = q.toLowerCase();
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      inputs.push({ keyword: q, city, date_listed: dateListed });
+    }
+  }
+  return inputs;
+}
+
+/**
+ * Optional Facebook Marketplace crawler powered by Bright Data Datasets v3 API.
+ * Enforces strict monthly budget, 20h cooldown, and per-run query caps so you
+ * stay safely within Bright Data's 5,000 free credits/month.
+ */
+export async function crawlBrightDataFacebook(source, watchItems, settings = {}, { trigger = 'manual' } = {}) {
+  const config = getBrightDataBudgetConfig();
+  if (!config.configured) return [];
+
+  // Only run automatically on nightly/cli/manual full crawls — never burn credits on quick single-item adds
+  if (trigger === 'item-added') {
+    console.log('[brightdata-fb] Skipping on item-added quick crawl to preserve monthly quota (will include in nightly run).');
+    return [];
+  }
+
+  const usage = getBrightDataUsage();
+  const guard = checkBrightDataGuardrails(usage, config);
+  if (!guard.allowed) {
+    console.log(`[brightdata-fb] Skipped: ${guard.reason}`);
     return [];
   }
 
   const city = extractCity(settings.suburb);
-  const limitPerInput = Math.max(1, Math.min(20, Number(process.env.BRIGHTDATA_LIMIT_PER_ITEM) || 8));
-  const activeItems = watchItems.filter((w) => w.active);
-  if (activeItems.length === 0) return [];
-
-  // Build search inputs: keyword/sale watchers use their top search phrases; product watchers use their clean name
-  const inputs = [];
-  const seenQueries = new Set();
-  for (const w of activeItems) {
-    const queries =
-      w.searchType === 'keyword'
-        ? (w.keywords || [w.name]).slice(0, 3)
-        : [w.name.replace(/\s*\(.*?\)\s*/g, '').trim()];
-
-    for (const q of queries) {
-      const key = q.toLowerCase();
-      if (!key || seenQueries.has(key)) continue;
-      seenQueries.add(key);
-      inputs.push({
-        keyword: q,
-        city,
-        date_listed: 'last_7_days',
-      });
-    }
-  }
+  // Dynamically shrink queries if remaining monthly budget is getting tight
+  const maxByBudget = Math.max(1, Math.floor(guard.remaining / config.limitPerInput));
+  const maxQueries = Math.min(config.maxQueriesPerRun, maxByBudget);
+  const inputs = buildPrioritizedQueries(watchItems, city, {
+    maxQueries,
+    isFirstRun: (usage.runs || 0) === 0,
+  });
 
   if (inputs.length === 0) return [];
 
+  const token = process.env.BRIGHTDATA_API_TOKEN;
   const params = new URLSearchParams({
     dataset_id: MARKETPLACE_DATASET_ID,
     type: 'discover_new',
     discover_by: 'keyword',
-    limit_per_input: String(limitPerInput),
+    limit_per_input: String(config.limitPerInput),
     include_errors: 'true',
   });
 
@@ -168,6 +234,12 @@ export async function crawlBrightDataFacebook(source, watchItems, settings = {})
       tags: [row.category, row.condition, row.input?.keyword].filter(Boolean),
     });
   }
+
+  // Record actual records returned against monthly safety budget
+  recordBrightDataUsage({ records: results.length, queries: inputs.length });
+  console.log(
+    `[brightdata-fb] Fetched ${results.length} listings using ${inputs.length} queries (monthly total: ${usage.records + results.length}/${config.monthlyBudget}).`
+  );
 
   return results;
 }

@@ -19,6 +19,7 @@ function createInitialData() {
     })),
     listings: [],
     crawlRuns: [],
+    brightDataUsage: {},
   };
 }
 
@@ -41,6 +42,7 @@ export function initDb(customPath = null) {
         watchItems: Array.isArray(parsed.watchItems) ? parsed.watchItems : DEFAULT_WATCH_ITEMS.map((w) => ({ ...w, createdAt: new Date().toISOString() })),
         listings: Array.isArray(parsed.listings) ? parsed.listings : [],
         crawlRuns: Array.isArray(parsed.crawlRuns) ? parsed.crawlRuns : [],
+        brightDataUsage: parsed.brightDataUsage && typeof parsed.brightDataUsage === 'object' ? parsed.brightDataUsage : {},
       };
     } catch (err) {
       console.error('[db] Failed to parse existing DB, backing up and reinitializing:', err.message);
@@ -53,6 +55,30 @@ export function initDb(customPath = null) {
     saveDb(targetPath);
   }
   return state;
+}
+
+export function getBrightDataMonthKey(date = new Date()) {
+  return date.toISOString().slice(0, 7); // YYYY-MM
+}
+
+export function getBrightDataUsage(monthKey = getBrightDataMonthKey()) {
+  const db = getState();
+  db.brightDataUsage = db.brightDataUsage || {};
+  return db.brightDataUsage[monthKey] || { records: 0, queries: 0, runs: 0, lastRunAt: null };
+}
+
+export function recordBrightDataUsage({ records = 0, queries = 0 } = {}) {
+  const db = getState();
+  const key = getBrightDataMonthKey();
+  db.brightDataUsage = db.brightDataUsage || {};
+  const cur = db.brightDataUsage[key] || { records: 0, queries: 0, runs: 0, lastRunAt: null };
+  cur.records += records;
+  cur.queries += queries;
+  cur.runs += 1;
+  cur.lastRunAt = new Date().toISOString();
+  db.brightDataUsage[key] = cur;
+  saveDb();
+  return cur;
 }
 
 export function saveDb(customPath = null) {

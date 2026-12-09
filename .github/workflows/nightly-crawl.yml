@@ -31,12 +31,24 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Restore crawl history & Bright Data monthly quota cache
+        uses: actions/cache@v4
+        with:
+          path: data/deal-scout.json
+          key: dealscout-data-${{ github.run_id }}
+          restore-keys: |
+            dealscout-data-
+
       - name: Run DealScout nightly crawl
         env:
           AI_PROVIDER: ${{ vars.AI_PROVIDER || 'local' }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           BRIGHTDATA_API_TOKEN: ${{ secrets.BRIGHTDATA_API_TOKEN }}
+          BRIGHTDATA_MONTHLY_BUDGET: ${{ vars.BRIGHTDATA_MONTHLY_BUDGET || '2500' }}
+          BRIGHTDATA_LIMIT_PER_ITEM: ${{ vars.BRIGHTDATA_LIMIT_PER_ITEM || '4' }}
+          BRIGHTDATA_MAX_QUERIES_PER_RUN: ${{ vars.BRIGHTDATA_MAX_QUERIES_PER_RUN || '8' }}
+          BRIGHTDATA_MIN_HOURS_BETWEEN_RUNS: ${{ vars.BRIGHTDATA_MIN_HOURS_BETWEEN_RUNS || '20' }}
           USER_SUBURB: ${{ vars.USER_SUBURB || 'Blackburn VIC 3130' }}
         run: npm run crawl
 
