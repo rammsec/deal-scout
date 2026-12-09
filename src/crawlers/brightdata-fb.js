@@ -21,11 +21,12 @@ export function getBrightDataBudgetConfig() {
 }
 
 function extractCity(suburb) {
-  const s = String(suburb || 'Melbourne').trim();
+  const s = String(suburb || 'Melbourne, Australia').trim();
   if (/melbourne|blackburn|box hill|nunawading|mitcham|burwood|doncaster|clayton|vic/i.test(s)) {
-    return 'Melbourne';
+    return 'Melbourne, Australia';
   }
-  return s.replace(/\s+\d{4}.*$/, '').trim() || 'Melbourne';
+  const cleaned = s.replace(/\s+\d{4}.*$/, '').trim();
+  return cleaned.includes(',') ? cleaned : `${cleaned || 'Melbourne'}, Australia`;
 }
 
 function parsePriceValue(row) {
@@ -199,9 +200,13 @@ export async function crawlBrightDataFacebook(source, watchItems, settings = {},
 
   const results = [];
   const seenUrls = new Set();
+  const expectAu = /vic|nsw|qld|sa|wa|tas|act|nt|australia|melbourne|blackburn/i.test(String(settings.suburb || 'Melbourne'));
 
   for (const row of rows) {
     if (!row || row.error) continue;
+    if (expectAu && row.country_code && String(row.country_code).toUpperCase() !== 'AU') {
+      continue;
+    }
     const url = row.url || row.listing_url || '';
     const title = String(row.title || row.name || '').trim();
     if (!title || !url || seenUrls.has(url)) continue;
