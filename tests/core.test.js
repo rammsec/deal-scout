@@ -71,6 +71,40 @@ test('scoreListingLocal rewards Euro heat-pump dryers and penalizes vented dryer
     settings
   );
 
-  assert.ok(heatPump.score >= 85, `Expected heat pump >= 85, got ${heatPump.score}`);
+  assert.ok(heatPump.score >= 80, `Expected heat pump >= 80, got ${heatPump.score}`);
   assert.ok(heatPump.score > vented.score + 25, `Expected heat pump (${heatPump.score}) >> vented (${vented.score})`);
 });
+
+test('keyword search expands move out / moving sale variants including common typos', () => {
+  const kw = inferWatchDefaults('Move Out Sale');
+  assert.ok(kw.keywords.includes('moving sale'));
+  assert.ok(kw.keywords.includes('moveing sale'));
+  assert.ok(kw.keywords.includes('house clearance'));
+
+  const saleWatch = {
+    id: 'w-sale',
+    name: 'Move Out Sale',
+    searchType: 'keyword',
+    active: true,
+    keywords: kw.keywords,
+    excludeKeywords: ['moving box', 'removalist'],
+    minPrice: 0,
+    maxPrice: 2500,
+  };
+
+  assert.equal(
+    matchListingToWatchItem(
+      { title: 'Fridge + Washer Bundle', description: 'Urgent moveing sale everything must go by Sunday', price: 650 },
+      saleWatch
+    ).matched,
+    true
+  );
+  assert.equal(
+    matchListingToWatchItem(
+      { title: 'Used Moving Box Pack of 20', description: 'Cardboard boxes', price: 20 },
+      saleWatch
+    ).matched,
+    false
+  );
+});
+

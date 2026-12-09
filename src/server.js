@@ -71,7 +71,7 @@ app.get('/api/state', (_req, res) => {
 
 // Watchlist CRUD
 app.post('/api/watch-items', (req, res) => {
-  const { name, quantity, optional, maxPrice, minPrice, keywords, excludeKeywords, notes, category, crawlNow = true } = req.body || {};
+  const { name, searchType, quantity, optional, maxPrice, minPrice, keywords, excludeKeywords, notes, category, crawlNow = true } = req.body || {};
   if (!name || !String(name).trim()) {
     return res.status(400).json({ error: 'Item name is required.' });
   }
@@ -79,10 +79,11 @@ app.post('/api/watch-items', (req, res) => {
   const inferred = inferWatchDefaults(name, parseListField(keywords), parseListField(excludeKeywords));
   const created = addWatchItem({
     name: String(name).trim(),
+    searchType: searchType === 'keyword' ? 'keyword' : 'product',
     quantity: Number(quantity) || 1,
     optional: Boolean(optional),
     active: true,
-    category: category || 'general',
+    category: category || (searchType === 'keyword' ? 'sale' : 'general'),
     keywords: inferred.keywords,
     excludeKeywords: inferred.excludeKeywords,
     ik2Categories: inferred.ik2Categories,
@@ -111,6 +112,7 @@ app.patch('/api/watch-items/:id', (req, res) => {
   const patch = {};
   const b = req.body || {};
   if (b.name !== undefined) patch.name = String(b.name).trim();
+  if (b.searchType !== undefined) patch.searchType = b.searchType === 'keyword' ? 'keyword' : 'product';
   if (b.quantity !== undefined) patch.quantity = Number(b.quantity) || 1;
   if (b.optional !== undefined) patch.optional = Boolean(b.optional);
   if (b.active !== undefined) patch.active = Boolean(b.active);

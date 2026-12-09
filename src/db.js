@@ -111,10 +111,11 @@ export function addWatchItem(item) {
   const record = {
     id: item.id || `watch-${crypto.randomBytes(4).toString('hex')}`,
     name: String(item.name || '').trim(),
+    searchType: item.searchType === 'keyword' ? 'keyword' : 'product',
     quantity: Number(item.quantity) || 1,
     optional: Boolean(item.optional),
     active: item.active !== false,
-    category: item.category || 'general',
+    category: item.category || (item.searchType === 'keyword' ? 'sale' : 'general'),
     keywords: Array.isArray(item.keywords) && item.keywords.length ? item.keywords : [String(item.name || '').trim().toLowerCase()],
     excludeKeywords: Array.isArray(item.excludeKeywords) ? item.excludeKeywords : [],
     minPrice: item.minPrice != null && item.minPrice !== '' ? Number(item.minPrice) : 0,
@@ -133,7 +134,7 @@ export function updateWatchItem(id, patch) {
   const item = db.watchItems.find((w) => w.id === id);
   if (!item) return null;
   const fields = [
-    'name', 'quantity', 'optional', 'active', 'category',
+    'name', 'searchType', 'quantity', 'optional', 'active', 'category',
     'keywords', 'excludeKeywords', 'minPrice', 'maxPrice', 'notes', 'ik2Categories',
   ];
   for (const field of fields) {

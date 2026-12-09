@@ -140,9 +140,18 @@
       </div>
       <div class="modal-body">
         <input type="hidden" id="watch-id" />
-        <div class="field">
-          <label for="watch-name">Item Name *</label>
-          <input id="watch-name" class="input" type="text" required placeholder="e.g., Sound Bar, Road Bike, Espresso Machine" />
+        <div class="field-row">
+          <div class="field" style="flex: 2;">
+            <label for="watch-name">Item or Keyword Name *</label>
+            <input id="watch-name" class="input" type="text" required placeholder="e.g., Sound Bar, Road Bike, or Move Out Sale" />
+          </div>
+          <div class="field">
+            <label for="watch-search-type">Search Type</label>
+            <select id="watch-search-type" class="select full-width">
+              <option value="product">Product</option>
+              <option value="keyword">Keyword / Sale Search</option>
+            </select>
+          </div>
         </div>
         <div class="field-row">
           <div class="field">

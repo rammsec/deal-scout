@@ -14,12 +14,30 @@ const appState = {
   sortBy: 'score',
   searchQuery: '',
   visibleCount: 36,
+  staticMode: false,
 };
 
 const PAGE_SIZE = 36;
+const LOCAL_OVERRIDES_KEY = 'dealscout_static_overrides_v1';
 
 let pollTimer = null;
 let toastTimer = null;
+
+function readLocalOverrides() {
+  try {
+    return JSON.parse(localStorage.getItem(LOCAL_OVERRIDES_KEY) || '{}');
+  } catch {
+    return {};
+  }
+}
+
+function writeLocalOverrides(overrides) {
+  try {
+    localStorage.setItem(LOCAL_OVERRIDES_KEY, JSON.stringify(overrides));
+  } catch {
+    // ignore quota errors
+  }
+}
 
 function esc(str) {
   return String(str ?? '')
@@ -62,6 +80,9 @@ function showToast(msg) {
 }
 
 async function api(url, opts = {}) {
+  if (appState.staticMode) {
+    throw new Error('Static Pages mode: Interested/Hide/Notes save locally; edit watchlist in GitHub or run locally to crawl.');
+  }
   const res = await fetch(url, {
     headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
     ...opts,
@@ -74,15 +95,32 @@ async function api(url, opts = {}) {
 }
 
 async function loadState() {
-  const data = await api('/api/state');
+  let data;
+  try {
+    data = await api('/api/state');
+    appState.staticMode = false;
+  } catch {
+    // Fallback for GitHub Pages / Cloudflare Pages static hosting
+    const res = await fetch('./data/state.json');
+    if (!res.ok) throw new Error('Unable to load DealScout state');
+    data = await res.json();
+    appState.staticMode = true;
+    const overrides = readLocalOverrides();
+    for (const l of data.listings || []) {
+      if (overrides[l.id]) {
+        Object.assign(l, overrides[l.id]);
+      }
+    }
+  }
+
   appState.settings = data.settings;
   appState.aiStatus = data.aiStatus;
   appState.scheduler = data.scheduler;
-  appState.crawlStatus = data.crawlStatus;
-  appState.sources = data.sources;
-  appState.watchItems = data.watchItems;
-  appState.listings = data.listings;
-  appState.crawlRuns = data.crawlRuns;
+  appState.crawlStatus = data.crawlStatus || { running: false };
+  appState.sources = data.sources || [];
+  appState.watchItems = data.watchItems || [];
+  appState.listings = data.listings || [];
+  appState.crawlRuns = data.crawlRuns || [];
 
   // Reset selectedWatchId if deleted
   if (
@@ -235,6 +273,7 @@ function renderSidebar() {
           <div class="watch-row-main">
             <div class="watch-row-title">
               <span>${esc(item.name)}</span>
+              ${item.searchType === 'keyword' ? '<span class="watch-tag">Keyword</span>' : ''}
               ${item.optional ? '<span class="watch-tag">Opt</span>' : ''}
               ${!item.active ? '<span class="watch-tag">Paused</span>' : ''}
             </div>
@@ -542,9 +581,10 @@ function renderAll() {
 // Modal helpers
 function openWatchModal(item = null) {
   const dialog = document.getElementById('modal-watch');
-  document.getElementById('modal-watch-title').textContent = item ? `Edit "${item.name}"` : 'Add Item to Watch';
+  document.getElementById('modal-watch-title').textContent = item ? `Edit "${item.name}"` : 'Add Item or Keyword to Watch';
   document.getElementById('watch-id').value = item?.id || '';
   document.getElementById('watch-name').value = item?.name || '';
+  document.getElementById('watch-search-type').value = item?.searchType === 'keyword' ? 'keyword' : 'product';
   document.getElementById('watch-max-price').value = item?.maxPrice ?? '';
   document.getElementById('watch-min-price').value = item?.minPrice ?? '';
   document.getElementById('watch-qty').value = item?.quantity ?? 1;
@@ -556,6 +596,13 @@ function openWatchModal(item = null) {
   document.getElementById('watch-crawl-now').checked = true;
   document.getElementById('btn-save-watch').textContent = item ? 'Save Changes' : 'Add & Start Crawling';
   dialog.showModal();
+}
+
+function saveListingOverride(listing, patch) {
+  Object.assign(listing, patch);
+  const overrides = readLocalOverrides();
+  overrides[listing.id] = { ...(overrides[listing.id] || {}), ...patch };
+  writeLocalOverrides(overrides);
 }
 
 function openImportModal() {
@@ -623,32 +670,44 @@ document.addEventListener('click', async (e) => {
         const listing = appState.listings.find((l) => l.id === id);
         if (!listing) return;
         const nextStatus = listing.status === 'interested' ? 'new' : 'interested';
-        const { listing: updated } = await api(`/api/listings/${encodeURIComponent(id)}`, {
-          method: 'PATCH',
-          body: JSON.stringify({ status: nextStatus }),
-        });
-        Object.assign(listing, updated);
+        if (appState.staticMode) {
+          saveListingOverride(listing, { status: nextStatus });
+        } else {
+          const { listing: updated } = await api(`/api/listings/${encodeURIComponent(id)}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ status: nextStatus }),
+          });
+          Object.assign(listing, updated);
+        }
         renderAll();
         showToast(nextStatus === 'interested' ? 'Marked as Interested ★' : 'Removed from Interested');
       } else if (action === 'hide-listing' || action === 'restore-listing') {
         const listing = appState.listings.find((l) => l.id === id);
         if (!listing) return;
         const nextStatus = action === 'hide-listing' ? 'hidden' : 'new';
-        const { listing: updated } = await api(`/api/listings/${encodeURIComponent(id)}`, {
-          method: 'PATCH',
-          body: JSON.stringify({ status: nextStatus }),
-        });
-        Object.assign(listing, updated);
+        if (appState.staticMode) {
+          saveListingOverride(listing, { status: nextStatus });
+        } else {
+          const { listing: updated } = await api(`/api/listings/${encodeURIComponent(id)}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ status: nextStatus }),
+          });
+          Object.assign(listing, updated);
+        }
         renderAll();
         showToast(nextStatus === 'hidden' ? 'Listing hidden (find it anytime under Hidden)' : 'Listing restored');
       } else if (action === 'save-note') {
         const input = document.querySelector(`[data-note-input="${CSS.escape(id)}"]`);
-        const { listing: updated } = await api(`/api/listings/${encodeURIComponent(id)}`, {
-          method: 'PATCH',
-          body: JSON.stringify({ userNote: input?.value || '' }),
-        });
         const listing = appState.listings.find((l) => l.id === id);
-        if (listing) Object.assign(listing, updated);
+        if (appState.staticMode && listing) {
+          saveListingOverride(listing, { userNote: input?.value || '' });
+        } else {
+          const { listing: updated } = await api(`/api/listings/${encodeURIComponent(id)}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ userNote: input?.value || '' }),
+          });
+          if (listing) Object.assign(listing, updated);
+        }
         showToast('Note saved');
       }
     } catch (err) {
@@ -764,6 +823,7 @@ document.getElementById('form-watch').addEventListener('submit', async (e) => {
   const id = document.getElementById('watch-id').value;
   const payload = {
     name: document.getElementById('watch-name').value.trim(),
+    searchType: document.getElementById('watch-search-type').value,
     maxPrice: document.getElementById('watch-max-price').value,
     minPrice: document.getElementById('watch-min-price').value,
     quantity: Number(document.getElementById('watch-qty').value) || 1,

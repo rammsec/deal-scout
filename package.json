@@ -8,6 +8,7 @@
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
     "crawl": "node src/cli-crawl.js",
+    "build:pages": "node src/build-static.js",
     "test": "node --test tests/*.test.js"
   },
   "dependencies": {

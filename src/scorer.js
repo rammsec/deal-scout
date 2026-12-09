@@ -156,6 +156,12 @@ export function scoreListingLocal(listing, watchItem, settings, { priceDropped =
     score += 4;
   }
 
+  // Move-out / bundle opportunity bonus
+  if (/\b(move out|move-out|moving sale|moveing sale|moving house|moving overseas|relocating|house clearance|everything must go|bundle|combo)\b/i.test(text)) {
+    score += 7;
+    pros.push('Move-out / bundle listing — strong negotiation or multi-item value');
+  }
+
   // 7. Red flags
   for (const rf of RED_FLAGS) {
     if (rf.penalty > 0 && rf.rx.test(text)) {

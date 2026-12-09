@@ -11,6 +11,7 @@ import { scoreListing } from '../scorer.js';
 import { crawlIk2 } from './ik2.js';
 import { crawlShopify } from './shopify.js';
 import { crawlGenericRss, crawlOzBargain } from './ozbargain.js';
+import { crawlBrightDataFacebook } from './brightdata-fb.js';
 
 let currentRun = {
   running: false,
@@ -26,11 +27,12 @@ export function getCrawlStatus() {
   return { ...currentRun };
 }
 
-async function fetchSourceItems(source, watchItems) {
+async function fetchSourceItems(source, watchItems, settings) {
   if (source.type === 'ik2') return await crawlIk2(source, watchItems);
   if (source.type === 'shopify') return await crawlShopify(source);
   if (source.type === 'ozbargain') return await crawlOzBargain(source);
   if (source.type === 'rss') return await crawlGenericRss(source);
+  if (source.type === 'brightdata_fb') return await crawlBrightDataFacebook(source, watchItems, settings);
   throw new Error(`Unsupported source type: ${source.type}`);
 }
 
@@ -83,7 +85,7 @@ export async function runCrawl({ watchItemId = null, trigger = 'manual' } = {}) 
       let error = null;
 
       try {
-        rawItems = await fetchSourceItems(source, activeWatchItems);
+        rawItems = await fetchSourceItems(source, activeWatchItems, settings);
       } catch (err) {
         error = err.message;
         console.warn(`[crawl] Source ${source.name} failed:`, err.message);

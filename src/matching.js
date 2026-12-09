@@ -4,6 +4,10 @@
  */
 
 const COMMON_SYNONYMS = {
+  'move out': ['move out sale', 'move-out sale', 'moving sale', 'moveing sale', 'moving house', 'moving overseas', 'relocating', 'house clearance', 'everything must go'],
+  'moving sale': ['moving sale', 'moveing sale', 'move out sale', 'moving house', 'moving overseas', 'relocating', 'house clearance', 'everything must go'],
+  'moveing sale': ['moving sale', 'moveing sale', 'move out sale', 'moving house', 'house clearance', 'everything must go'],
+  'garage sale': ['garage sale', 'estate sale', 'house clearance', 'everything must go'],
   'sound bar': ['soundbar', 'sound bar', 'dolby atmos bar', 'sonos beam', 'sonos arc'],
   soundbar: ['soundbar', 'sound bar', 'dolby atmos bar', 'sonos beam', 'sonos arc'],
   bike: ['bicycle', 'road bike', 'mountain bike', 'gravel bike', 'hybrid bike', 'e-bike', 'ebike', 'commuter bike'],
@@ -158,10 +162,11 @@ export function matchListingToWatchItem(rawListing, watchItem) {
     }
   }
 
-  // Description match only for very specific multi-word keywords (e.g. "heat pump dryer", "sound bar", "queen mattress")
+  // Description match: always allowed for keyword/sale searches, or for multi-word product keywords
+  const isKeywordSearch = watchItem.searchType === 'keyword';
   for (const kw of watchItem.keywords || []) {
-    if (kw.includes(' ') && containsTerm(combined, kw)) {
-      return { matched: true, matchedKeyword: kw, confidence: 0.7 };
+    if ((isKeywordSearch || kw.includes(' ')) && containsTerm(combined, kw)) {
+      return { matched: true, matchedKeyword: kw, confidence: isKeywordSearch ? 0.9 : 0.7 };
     }
   }
 
@@ -173,7 +178,10 @@ export function matchListingToWatchItem(rawListing, watchItem) {
  * (Facebook Marketplace, Gumtree AU, eBay AU) tailored to Blackburn VIC.
  */
 export function buildExternalSearchLinks(watchItem, suburb = 'Blackburn VIC 3130') {
-  const query = watchItem.name.replace(/\s*\(.*?\)\s*/g, '').trim();
+  const query =
+    watchItem.searchType === 'keyword' && watchItem.keywords?.length
+      ? watchItem.keywords[0]
+      : watchItem.name.replace(/\s*\(.*?\)\s*/g, '').trim();
   const q = encodeURIComponent(query);
   const maxP = watchItem.maxPrice ? `&maxPrice=${Math.round(watchItem.maxPrice)}` : '';
   const gumtreeQuery = encodeURIComponent(query.toLowerCase());
