@@ -163,26 +163,34 @@ export async function crawlBrightDataFacebook(source, watchItems, settings = {},
   if (!snapshotId) {
     throw new Error('Bright Data did not return a snapshot_id');
   }
+  console.log(`[brightdata-fb] Triggered snapshot ${snapshotId} for ${inputs.length} query(ies): ${inputs.map((i) => `"${i.keyword}"`).join(', ')}`);
 
-  // Poll until snapshot is ready (max ~6 minutes)
-  const deadline = Date.now() + 360000;
+  // Poll until snapshot is ready (max 12 minutes — Bright Data Marketplace jobs often take 5-9 min)
+  const deadline = Date.now() + 720000;
+  let lastStatus = 'running';
   while (Date.now() < deadline) {
-    await sleep(8000);
-    let st;
+    await sleep(10000);
     try {
       const prog = await bdRequest(`/progress/${snapshotId}`, token);
-      st = prog?.status;
+      lastStatus = prog?.status || 'running';
     } catch {
-      st = 'running';
+      lastStatus = 'running';
     }
-    if (st === 'ready') break;
-    if (st === 'failed') {
+    if (lastStatus === 'ready') break;
+    if (lastStatus === 'failed') {
       throw new Error(`Bright Data snapshot ${snapshotId} failed`);
     }
   }
 
+  if (lastStatus !== 'ready') {
+    throw new Error(`Bright Data snapshot ${snapshotId} timed out (still "${lastStatus}" after 12m)`);
+  }
+
   const rawRows = await bdRequest(`/snapshot/${snapshotId}?format=json`, token);
   const rows = Array.isArray(rawRows) ? rawRows : rawRows ? [rawRows] : [];
+  if (rows.length > 0) {
+    console.log(`[brightdata-fb] Snapshot ${snapshotId} returned ${rows.length} raw row(s); sample keys: ${Object.keys(rows[0]).slice(0, 15).join(', ')}`);
+  }
 
   const results = [];
   const seenUrls = new Set();
@@ -234,8 +242,9 @@ export async function crawlBrightDataFacebook(source, watchItems, settings = {},
     });
   }
 
-  // Record actual records returned against monthly safety budget
-  recordBrightDataUsage({ records: results.length, queries: inputs.length });
+  if (results.length > 0) {
+    recordBrightDataUsage({ records: results.length, queries: inputs.length });
+  }
   console.log(
     `[brightdata-fb] Fetched ${results.length} listings using ${inputs.length} queries (monthly total: ${usage.records + results.length}/${config.monthlyBudget}).`
   );
