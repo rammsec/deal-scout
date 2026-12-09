@@ -35,9 +35,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: data/deal-scout.json
-          key: dealscout-data-${{ github.run_id }}
+          key: dealscout-data-v2-${{ github.run_id }}
           restore-keys: |
-            dealscout-data-
+            dealscout-data-v2-
 
       - name: Run DealScout nightly crawl
         env:

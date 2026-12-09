@@ -10,7 +10,7 @@ const appState = {
 
   selectedWatchId: 'all',
   activeTab: 'active', // 'active' | 'top' | 'interested' | 'hidden'
-  sourceFilter: 'all',
+  sourceFilter: 'fb-marketplace-brightdata',
   sortBy: 'score',
   searchQuery: '',
   visibleCount: 36,
@@ -193,6 +193,9 @@ function getScopedListings() {
     if (appState.selectedWatchId !== 'all' && l.watchItemId !== appState.selectedWatchId) {
       return false;
     }
+    if (appState.sourceFilter !== 'all' && l.sourceId !== appState.sourceFilter) {
+      return false;
+    }
     return true;
   });
 }
@@ -206,8 +209,6 @@ function getFilteredListings() {
     if (appState.activeTab === 'top' && (l.status === 'hidden' || (l.ai?.score || 0) < 75)) return false;
     if (appState.activeTab === 'interested' && l.status !== 'interested') return false;
     if (appState.activeTab === 'hidden' && l.status !== 'hidden') return false;
-
-    if (appState.sourceFilter !== 'all' && l.sourceId !== appState.sourceFilter) return false;
 
     if (q) {
       const hay = `${l.title} ${l.description} ${l.sourceName} ${l.condition} ${l.userNote || ''} ${l.ai?.summary || ''}`.toLowerCase();
@@ -245,8 +246,10 @@ function renderTopbar() {
 
 function renderSidebar() {
   const container = document.getElementById('watch-list');
-  const activeListings = appState.listings.filter((l) => l.status !== 'hidden');
-  const interestedTotal = appState.listings.filter((l) => l.status === 'interested').length;
+  const sourceMatches = appState.listings.filter(
+    (l) => l.status !== 'hidden' && (appState.sourceFilter === 'all' || l.sourceId === appState.sourceFilter)
+  );
+  const interestedTotal = sourceMatches.filter((l) => l.status === 'interested').length;
 
   let html = `
     <div class="watch-row ${appState.selectedWatchId === 'all' ? 'selected' : ''}" data-select-watch="all">
@@ -256,14 +259,14 @@ function renderSidebar() {
           <div class="watch-row-meta">${appState.watchItems.filter((w) => w.active).length} active crawls · ${interestedTotal} interested</div>
         </div>
         <div class="watch-row-right">
-          <span class="count-pill">${activeListings.length}</span>
+          <span class="count-pill">${sourceMatches.length}</span>
         </div>
       </div>
     </div>
   `;
 
   for (const item of appState.watchItems) {
-    const matches = appState.listings.filter((l) => l.watchItemId === item.id && l.status !== 'hidden');
+    const matches = sourceMatches.filter((l) => l.watchItemId === item.id);
     const interested = matches.filter((l) => l.status === 'interested').length;
     const isSelected = appState.selectedWatchId === item.id;
 
@@ -351,21 +354,29 @@ function renderFiltersAndCounts() {
     btn.classList.toggle('active', btn.dataset.tab === appState.activeTab);
   });
 
-  // Source filter dropdown
+  // Source filter dropdown (Facebook Marketplace first, then All Sources & shops)
   const select = document.getElementById('source-filter');
   const prev = appState.sourceFilter;
   const sourceOptions = new Map();
-  for (const s of appState.sources) sourceOptions.set(s.id, s.name);
+  const fbSrc = appState.sources.find((s) => s.id === 'fb-marketplace-brightdata');
+  if (fbSrc) sourceOptions.set(fbSrc.id, 'Facebook Marketplace (Private Move-Outs)');
+  for (const s of appState.sources) {
+    if (!sourceOptions.has(s.id)) sourceOptions.set(s.id, s.name);
+  }
   for (const l of appState.listings) {
     if (!sourceOptions.has(l.sourceId)) sourceOptions.set(l.sourceId, l.sourceName);
   }
 
-  select.innerHTML =
-    `<option value="all">All Sources</option>` +
-    Array.from(sourceOptions.entries())
-      .map(([id, name]) => `<option value="${esc(id)}">${esc(name)}</option>`)
-      .join('');
-  select.value = sourceOptions.has(prev) ? prev : 'all';
+  const fbOption = sourceOptions.has('fb-marketplace-brightdata')
+    ? `<option value="fb-marketplace-brightdata">${esc(sourceOptions.get('fb-marketplace-brightdata'))}</option>`
+    : '';
+  const otherOptions = Array.from(sourceOptions.entries())
+    .filter(([id]) => id !== 'fb-marketplace-brightdata')
+    .map(([id, name]) => `<option value="${esc(id)}">${esc(name)}</option>`)
+    .join('');
+
+  select.innerHTML = `${fbOption}<option value="all">All Sources (inc. Shops)</option>${otherOptions}`;
+  select.value = prev === 'all' || sourceOptions.has(prev) ? prev : 'all';
 }
 
 function renderListings() {
@@ -809,7 +820,7 @@ document.getElementById('search-input').addEventListener('input', (e) => {
 document.getElementById('source-filter').addEventListener('change', (e) => {
   appState.sourceFilter = e.target.value;
   appState.visibleCount = PAGE_SIZE;
-  renderListings();
+  renderAll();
 });
 document.getElementById('sort-select').addEventListener('change', (e) => {
   appState.sortBy = e.target.value;
