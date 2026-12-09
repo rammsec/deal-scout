@@ -126,19 +126,21 @@ test('Bright Data guardrails enforce monthly safety cap and 20h cooldown', () =>
   assert.equal(cap.allowed, false);
   assert.match(cap.reason, /Monthly safety cap reached/);
 
-  // Query prioritizer caps at maxQueries and puts keyword/move-out searches first
+  // Query prioritizer restricts to keyword watch items only by default (skipping products)
   const queries = buildPrioritizedQueries(
     [
       { name: 'TV', active: true, optional: true },
       { name: '2-Door Fridge', active: true, optional: false },
       { name: 'Move-Out Sales', active: true, searchType: 'keyword', keywords: ['move out sale', 'moving sale', 'house clearance'] },
     ],
-    'Melbourne',
-    { maxQueries: 3, isFirstRun: false }
+    'Melbourne, Australia',
+    { maxQueries: 8 }
   );
-  assert.equal(queries.length, 3);
-  assert.equal(queries[0].keyword, 'move out sale');
-  assert.equal(queries[0].city, 'Melbourne');
+  assert.deepEqual(
+    queries.map((q) => q.keyword),
+    ['move out sale', 'moving sale', 'house clearance']
+  );
+  assert.equal(queries[0].city, 'Melbourne, Australia');
 });
 
 

@@ -91,11 +91,16 @@ export function checkBrightDataGuardrails(usage, config, { nowMs = Date.now(), f
 }
 
 /**
- * Selects up to maxQueriesPerRun prioritized queries (keyword/move-out searches + core non-optional items first).
+ * Selects up to maxQueriesPerRun queries from keyword/sale watch items only
+ * (product items are already covered by free local AU crawlers).
  */
-export function buildPrioritizedQueries(watchItems, city, { maxQueries = 8, isFirstRun = true } = {}) {
-  const active = watchItems.filter((w) => w.active && w.fbEnabled !== false);
-  // Prioritize keyword/sale searches first, then non-optional products, then optional products
+export function buildPrioritizedQueries(watchItems, city, { maxQueries = 8, keywordsOnly = true } = {}) {
+  const active = watchItems.filter((w) => {
+    if (!w.active || w.fbEnabled === false) return false;
+    if (keywordsOnly && w.searchType !== 'keyword') return false;
+    return true;
+  });
+
   const sorted = [...active].sort((a, b) => {
     const rank = (w) => (w.searchType === 'keyword' ? 0 : w.optional ? 2 : 1);
     return rank(a) - rank(b);
@@ -108,7 +113,7 @@ export function buildPrioritizedQueries(watchItems, city, { maxQueries = 8, isFi
     if (inputs.length >= maxQueries) break;
     const queries =
       w.searchType === 'keyword'
-        ? (w.keywords || [w.name]).slice(0, 2)
+        ? (w.keywords || [w.name])
         : [w.name.replace(/\s*\(.*?\)\s*/g, '').trim()];
 
     for (const q of queries) {
@@ -148,9 +153,10 @@ export async function crawlBrightDataFacebook(source, watchItems, settings = {},
   // Dynamically shrink queries if remaining monthly budget is getting tight
   const maxByBudget = Math.max(1, Math.floor(guard.remaining / config.limitPerInput));
   const maxQueries = Math.min(config.maxQueriesPerRun, maxByBudget);
+  const keywordsOnly = process.env.BRIGHTDATA_KEYWORDS_ONLY !== 'false';
   const inputs = buildPrioritizedQueries(watchItems, city, {
     maxQueries,
-    isFirstRun: (usage.runs || 0) === 0,
+    keywordsOnly,
   });
 
   if (inputs.length === 0) return [];
