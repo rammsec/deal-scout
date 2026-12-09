@@ -369,14 +369,20 @@ html, body {
 
 .watch-row {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  flex-direction: column;
+  gap: 5px;
   padding: 9px 10px;
   border-radius: var(--radius-md);
   border: 1px solid transparent;
   cursor: pointer;
   transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.watch-row-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .watch-row:hover {
@@ -454,12 +460,20 @@ html, body {
 .watch-row-actions {
   display: none;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
+  padding-top: 4px;
+  border-top: 1px solid rgba(21, 98, 66, 0.12);
 }
 
 .watch-row:hover .watch-row-actions,
 .watch-row.selected .watch-row-actions {
-  display: inline-flex;
+  display: flex;
+}
+
+.load-more-wrap {
+  display: flex;
+  justify-content: center;
+  padding: 8px 0 4px;
 }
 
 /* Main Content */

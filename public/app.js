@@ -13,7 +13,10 @@ const appState = {
   sourceFilter: 'all',
   sortBy: 'score',
   searchQuery: '',
+  visibleCount: 36,
 };
+
+const PAGE_SIZE = 36;
 
 let pollTimer = null;
 let toastTimer = null;
@@ -209,12 +212,14 @@ function renderSidebar() {
 
   let html = `
     <div class="watch-row ${appState.selectedWatchId === 'all' ? 'selected' : ''}" data-select-watch="all">
-      <div class="watch-row-main">
-        <div class="watch-row-title">All Watched Items</div>
-        <div class="watch-row-meta">${appState.watchItems.filter((w) => w.active).length} active crawls · ${interestedTotal} interested</div>
-      </div>
-      <div class="watch-row-right">
-        <span class="count-pill">${activeListings.length}</span>
+      <div class="watch-row-top">
+        <div class="watch-row-main">
+          <div class="watch-row-title">All Watched Items</div>
+          <div class="watch-row-meta">${appState.watchItems.filter((w) => w.active).length} active crawls · ${interestedTotal} interested</div>
+        </div>
+        <div class="watch-row-right">
+          <span class="count-pill">${activeListings.length}</span>
+        </div>
       </div>
     </div>
   `;
@@ -226,27 +231,29 @@ function renderSidebar() {
 
     html += `
       <div class="watch-row ${isSelected ? 'selected' : ''} ${item.active ? '' : 'paused'}" data-select-watch="${esc(item.id)}">
-        <div class="watch-row-main">
-          <div class="watch-row-title">
-            <span>${esc(item.name)}</span>
-            ${item.optional ? '<span class="watch-tag">Opt</span>' : ''}
-            ${!item.active ? '<span class="watch-tag">Paused</span>' : ''}
+        <div class="watch-row-top">
+          <div class="watch-row-main">
+            <div class="watch-row-title">
+              <span>${esc(item.name)}</span>
+              ${item.optional ? '<span class="watch-tag">Opt</span>' : ''}
+              ${!item.active ? '<span class="watch-tag">Paused</span>' : ''}
+            </div>
+            <div class="watch-row-meta">
+              <span>${item.maxPrice ? `Max ${formatPrice(item.maxPrice)}` : 'Any budget'}</span>
+              ${item.quantity > 1 ? `<span>· Qty ${item.quantity}</span>` : ''}
+            </div>
           </div>
-          <div class="watch-row-meta">
-            <span>${item.maxPrice ? `Max ${formatPrice(item.maxPrice)}` : 'Any budget'}</span>
-            ${item.quantity > 1 ? `<span>· Qty ${item.quantity}</span>` : ''}
+          <div class="watch-row-right">
+            <span class="count-pill ${interested > 0 ? 'has-interested' : ''}" title="${interested} interested / ${matches.length} matches">
+              ${interested > 0 ? `★${interested} · ` : ''}${matches.length}
+            </span>
           </div>
         </div>
-        <div class="watch-row-right">
-          <div class="watch-row-actions">
-            <button class="icon-btn" type="button" data-action="crawl-item" data-id="${esc(item.id)}" title="Crawl this item now">↻</button>
-            <button class="icon-btn" type="button" data-action="toggle-watch" data-id="${esc(item.id)}" title="${item.active ? 'Pause crawl' : 'Resume crawl'}">${item.active ? '⏸' : '▶'}</button>
-            <button class="icon-btn" type="button" data-action="edit-watch" data-id="${esc(item.id)}" title="Edit item">✎</button>
-            <button class="icon-btn danger" type="button" data-action="delete-watch" data-id="${esc(item.id)}" title="Remove product crawl">✕</button>
-          </div>
-          <span class="count-pill ${interested > 0 ? 'has-interested' : ''}" title="${interested} interested / ${matches.length} matches">
-            ${interested > 0 ? `★${interested} · ` : ''}${matches.length}
-          </span>
+        <div class="watch-row-actions">
+          <button class="btn btn-ghost btn-sm" type="button" data-action="crawl-item" data-id="${esc(item.id)}" title="Crawl this item now">↻ Crawl</button>
+          <button class="btn btn-ghost btn-sm" type="button" data-action="toggle-watch" data-id="${esc(item.id)}" title="${item.active ? 'Pause crawl' : 'Resume crawl'}">${item.active ? '⏸ Pause' : '▶ Resume'}</button>
+          <button class="btn btn-ghost btn-sm" type="button" data-action="edit-watch" data-id="${esc(item.id)}" title="Edit item">✎ Edit</button>
+          <button class="btn btn-danger-ghost btn-sm" type="button" data-action="delete-watch" data-id="${esc(item.id)}" title="Remove product crawl">✕</button>
         </div>
       </div>
     `;
@@ -325,18 +332,27 @@ function renderFiltersAndCounts() {
 function renderListings() {
   const grid = document.getElementById('listings-grid');
   const empty = document.getElementById('empty-state');
+  const loadMoreWrap = document.getElementById('load-more-wrap');
+  const loadMoreBtn = document.getElementById('btn-load-more');
   const stats = document.getElementById('stats-strip');
   const watchMap = getWatchMap();
   const items = getFilteredListings();
 
   const lastRun = appState.crawlRuns[0];
+  const visibleItems = items.slice(0, appState.visibleCount);
+  const showingText =
+    items.length > visibleItems.length
+      ? `Showing <strong>${visibleItems.length}</strong> of <strong>${items.length}</strong> listings`
+      : `Showing <strong>${items.length}</strong> listing${items.length === 1 ? '' : 's'}`;
+
   stats.innerHTML = `
-    <span>Showing <strong>${items.length}</strong> listing${items.length === 1 ? '' : 's'} · Rated by <strong>${esc(appState.aiStatus?.activeProvider || 'local')}</strong> AI engine</span>
+    <span>${showingText} · Rated by <strong>${esc(appState.aiStatus?.activeProvider || 'local')}</strong> AI engine</span>
     <span>${lastRun ? `Last crawl ${formatRelative(lastRun.finishedAt)} (${lastRun.totalScanned} scanned, ${lastRun.totalNew} new)` : 'No crawl run yet — click "Crawl Now" to fetch live Melbourne deals'}</span>
   `;
 
   if (items.length === 0) {
     grid.innerHTML = '';
+    loadMoreWrap.classList.add('hidden');
     empty.classList.remove('hidden');
     const titleEl = document.getElementById('empty-title');
     const descEl = document.getElementById('empty-desc');
@@ -363,7 +379,15 @@ function renderListings() {
 
   empty.classList.add('hidden');
 
-  grid.innerHTML = items
+  if (items.length > visibleItems.length) {
+    const remaining = items.length - visibleItems.length;
+    loadMoreBtn.textContent = `Show ${Math.min(PAGE_SIZE, remaining)} more (${remaining} remaining)`;
+    loadMoreWrap.classList.remove('hidden');
+  } else {
+    loadMoreWrap.classList.add('hidden');
+  }
+
+  grid.innerHTML = visibleItems
     .map((l) => {
       const watch = watchMap.get(l.watchItemId);
       const ai = l.ai || { score: 50, tier: 'fair', summary: 'Not scored yet.', pros: [], cons: [] };
@@ -651,6 +675,7 @@ document.addEventListener('click', async (e) => {
   const watchRow = e.target.closest('[data-select-watch]');
   if (watchRow) {
     appState.selectedWatchId = watchRow.dataset.selectWatch;
+    appState.visibleCount = PAGE_SIZE;
     renderAll();
     return;
   }
@@ -659,6 +684,7 @@ document.addEventListener('click', async (e) => {
   const tabBtn = e.target.closest('#status-tabs .tab');
   if (tabBtn) {
     appState.activeTab = tabBtn.dataset.tab;
+    appState.visibleCount = PAGE_SIZE;
     renderFiltersAndCounts();
     renderListings();
   }
@@ -678,6 +704,19 @@ document.addEventListener('change', async (e) => {
     } catch (err) {
       showToast(err.message);
     }
+  }
+});
+
+document.getElementById('btn-load-more').addEventListener('click', () => {
+  appState.visibleCount += PAGE_SIZE;
+  renderListings();
+});
+
+document.getElementById('watch-crawl-now').addEventListener('change', (e) => {
+  if (!document.getElementById('watch-id').value) {
+    document.getElementById('btn-save-watch').textContent = e.target.checked
+      ? 'Add & Start Crawling'
+      : 'Add to Watchlist';
   }
 });
 
@@ -705,14 +744,17 @@ document.getElementById('schedule-pill').addEventListener('click', openSettings)
 // Search / filter / sort controls
 document.getElementById('search-input').addEventListener('input', (e) => {
   appState.searchQuery = e.target.value;
+  appState.visibleCount = PAGE_SIZE;
   renderListings();
 });
 document.getElementById('source-filter').addEventListener('change', (e) => {
   appState.sourceFilter = e.target.value;
+  appState.visibleCount = PAGE_SIZE;
   renderListings();
 });
 document.getElementById('sort-select').addEventListener('change', (e) => {
   appState.sortBy = e.target.value;
+  appState.visibleCount = PAGE_SIZE;
   renderListings();
 });
 
