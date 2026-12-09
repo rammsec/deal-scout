@@ -6,11 +6,16 @@ const MARKETPLACE_DATASET_ID = 'gd_lvt9iwuh6fbcwmx1a';
 
 // Conservative defaults to stay well inside Bright Data's 5,000 free credits/month
 export function getBrightDataBudgetConfig() {
+  const rawCooldown = process.env.BRIGHTDATA_MIN_HOURS_BETWEEN_RUNS;
+  const minHoursBetweenRuns =
+    rawCooldown !== undefined && rawCooldown !== '' && Number.isFinite(Number(rawCooldown))
+      ? Math.max(0, Number(rawCooldown))
+      : 20;
   return {
     monthlyBudget: Math.max(50, Number(process.env.BRIGHTDATA_MONTHLY_BUDGET) || 2500),
     limitPerInput: Math.max(1, Math.min(10, Number(process.env.BRIGHTDATA_LIMIT_PER_ITEM) || 4)),
     maxQueriesPerRun: Math.max(1, Math.min(15, Number(process.env.BRIGHTDATA_MAX_QUERIES_PER_RUN) || 8)),
-    minHoursBetweenRuns: Math.max(0, Number(process.env.BRIGHTDATA_MIN_HOURS_BETWEEN_RUNS) || 20),
+    minHoursBetweenRuns,
     configured: Boolean(process.env.BRIGHTDATA_API_TOKEN),
   };
 }
