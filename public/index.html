@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DealScout — Local Nightly Deal Crawler &amp; Shortlist</title>
+  <meta name="description" content="Local AI-powered nightly deal crawler and shortlist manager for secondhand furniture, whitegoods, and custom watchlists." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">DS</span>
+        <div class="brand-text">
+          <h1>DealScout</h1>
+          <span id="suburb-label" class="suburb-label">Blackburn VIC 3130</span>
+        </div>
+      </div>
+      <button id="schedule-pill" class="schedule-pill" type="button" title="Configure nightly schedule &amp; sources">
+        <span class="status-dot" id="schedule-dot"></span>
+        <span id="schedule-text">Nightly at 2:00 AM</span>
+      </button>
+    </div>
+
+    <div class="topbar-actions">
+      <button id="btn-open-import" class="btn btn-secondary" type="button">
+        + Paste External Listing
+      </button>
+      <button id="btn-open-settings" class="btn btn-ghost" type="button">
+        Sources &amp; Schedule
+      </button>
+      <button id="btn-crawl-now" class="btn btn-primary" type="button">
+        <span class="btn-label">Crawl Now</span>
+      </button>
+    </div>
+  </header>
+
+  <div id="crawl-banner" class="crawl-banner hidden" role="status" aria-live="polite">
+    <div class="crawl-banner-inner">
+      <span class="spinner" aria-hidden="true"></span>
+      <span id="crawl-banner-text">Crawling sources...</span>
+      <div class="crawl-progress-track">
+        <div id="crawl-progress-bar" class="crawl-progress-bar"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="Watched items">
+      <div class="sidebar-header">
+        <h2>Watchlist</h2>
+        <button id="btn-add-watch" class="btn btn-primary btn-sm" type="button">+ Add Item</button>
+      </div>
+
+      <div class="watch-list" id="watch-list">
+        <!-- Populated dynamically -->
+      </div>
+    </aside>
+
+    <main class="main-content">
+      <section id="item-context-bar" class="context-card hidden" aria-label="Selected item details">
+        <div class="context-top">
+          <div>
+            <div class="context-title-row">
+              <h2 id="context-title">Item</h2>
+              <span id="context-budget" class="meta-chip"></span>
+              <span id="context-qty" class="meta-chip"></span>
+            </div>
+            <p id="context-notes" class="context-notes"></p>
+          </div>
+          <div class="context-actions">
+            <button id="btn-context-crawl" class="btn btn-secondary btn-sm" type="button">Crawl Item</button>
+            <button id="btn-context-edit" class="btn btn-ghost btn-sm" type="button">Edit</button>
+          </div>
+        </div>
+        <div class="external-links-row">
+          <span class="external-label">Also search private marketplaces:</span>
+          <div id="context-external-links" class="external-links"></div>
+        </div>
+      </section>
+
+      <section class="toolbar" aria-label="Filter and sort listings">
+        <div class="tabs" role="tablist" id="status-tabs">
+          <button class="tab active" data-tab="active" role="tab" type="button">
+            All Active <span class="tab-count" id="count-active">0</span>
+          </button>
+          <button class="tab" data-tab="top" role="tab" type="button">
+            Top Picks (75+) <span class="tab-count" id="count-top">0</span>
+          </button>
+          <button class="tab" data-tab="interested" role="tab" type="button">
+            Interested <span class="tab-count" id="count-interested">0</span>
+          </button>
+          <button class="tab" data-tab="hidden" role="tab" type="button">
+            Hidden <span class="tab-count" id="count-hidden">0</span>
+          </button>
+        </div>
+
+        <div class="toolbar-controls">
+          <input id="search-input" class="input input-search" type="search" placeholder="Search title, brand, notes..." aria-label="Search listings" />
+          <select id="source-filter" class="select" aria-label="Filter by source">
+            <option value="all">All Sources</option>
+          </select>
+          <select id="sort-select" class="select" aria-label="Sort listings">
+            <option value="score">Sort: AI Score (High → Low)</option>
+            <option value="price-asc">Sort: Price (Low → High)</option>
+            <option value="price-desc">Sort: Price (High → Low)</option>
+            <option value="newest">Sort: Newly Discovered</option>
+          </select>
+        </div>
+      </section>
+
+      <section id="stats-strip" class="stats-strip" aria-label="Summary stats"></section>
+
+      <section id="listings-grid" class="listings-grid" aria-label="Matched listings">
+        <!-- Populated dynamically -->
+      </section>
+
+      <div id="empty-state" class="empty-state hidden">
+        <h3 id="empty-title">No listings matched yet</h3>
+        <p id="empty-desc">Click "Crawl Now" to fetch live Melbourne deals and score them against your watchlist.</p>
+        <button id="btn-empty-crawl" class="btn btn-primary" type="button">Run First Crawl</button>
+      </div>
+    </main>
+  </div>
+
+  <!-- Add / Edit Watch Item Modal -->
+  <dialog id="modal-watch" class="modal">
+    <form id="form-watch" class="modal-card" method="dialog">
+      <div class="modal-header">
+        <h2 id="modal-watch-title">Add Item to Watch</h2>
+        <button class="icon-btn" type="button" data-close="modal-watch" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="watch-id" />
+        <div class="field">
+          <label for="watch-name">Item Name *</label>
+          <input id="watch-name" class="input" type="text" required placeholder="e.g., Sound Bar, Road Bike, Espresso Machine" />
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="watch-max-price">Target Max Price (AUD)</label>
+            <input id="watch-max-price" class="input" type="number" min="0" step="10" placeholder="e.g., 450" />
+          </div>
+          <div class="field">
+            <label for="watch-min-price">Min Price Filter (AUD)</label>
+            <input id="watch-min-price" class="input" type="number" min="0" step="10" placeholder="e.g., 40" />
+          </div>
+          <div class="field">
+            <label for="watch-qty">Quantity</label>
+            <input id="watch-qty" class="input" type="number" min="1" max="10" value="1" />
+          </div>
+        </div>
+        <div class="field">
+          <label for="watch-keywords">Search Keywords (comma-separated, optional — auto-generated if blank)</label>
+          <input id="watch-keywords" class="input" type="text" placeholder="e.g., soundbar, sonos beam, dolby atmos" />
+        </div>
+        <div class="field">
+          <label for="watch-excludes">Exclude Words (comma-separated, optional)</label>
+          <input id="watch-excludes" class="input" type="text" placeholder="e.g., cable, wall mount, broken" />
+        </div>
+        <div class="field">
+          <label for="watch-notes">Preferences / AI Guidance Notes</label>
+          <textarea id="watch-notes" class="textarea" rows="2" placeholder="e.g., Prefer heat pump or condenser for Euro laundry; Bosch/LG/Samsung"></textarea>
+        </div>
+        <div class="checkbox-row">
+          <label class="checkbox-label">
+            <input type="checkbox" id="watch-optional" />
+            <span>Mark as optional item</span>
+          </label>
+          <label class="checkbox-label" id="watch-crawl-now-wrap">
+            <input type="checkbox" id="watch-crawl-now" checked />
+            <span>Start crawling immediately after saving</span>
+          </label>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" type="button" data-close="modal-watch">Cancel</button>
+        <button class="btn btn-primary" type="submit" id="btn-save-watch">Save &amp; Watch</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Paste External Listing (FB Marketplace / Gumtree) Modal -->
+  <dialog id="modal-import" class="modal">
+    <form id="form-import" class="modal-card" method="dialog">
+      <div class="modal-header">
+        <h2>Paste &amp; AI-Rate External Listing</h2>
+        <button class="icon-btn" type="button" data-close="modal-import" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="helper-note">
+          Facebook Marketplace &amp; Gumtree require login / block bots. Paste any post you spot there and DealScout will AI-score and track it right alongside your crawled listings.
+        </p>
+        <div class="field">
+          <label for="import-watch-item">Matched Watch Item *</label>
+          <select id="import-watch-item" class="select full-width" required></select>
+        </div>
+        <div class="field">
+          <label for="import-url">Link to Original Post *</label>
+          <input id="import-url" class="input" type="url" required placeholder="https://www.facebook.com/marketplace/item/..." />
+        </div>
+        <div class="field">
+          <label for="import-title">Listing Title *</label>
+          <input id="import-title" class="input" type="text" required placeholder="e.g., Bosch Serie 6 8kg Heat Pump Dryer - Moving Sale" />
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="import-price">Price (AUD)</label>
+            <input id="import-price" class="input" type="number" min="0" placeholder="450" />
+          </div>
+          <div class="field">
+            <label for="import-source">Platform / Seller</label>
+            <input id="import-source" class="input" type="text" value="Facebook Marketplace" />
+          </div>
+          <div class="field">
+            <label for="import-location">Suburb</label>
+            <input id="import-location" class="input" type="text" placeholder="Box Hill VIC" />
+          </div>
+        </div>
+        <div class="field">
+          <label for="import-description">Description / Condition Details</label>
+          <textarea id="import-description" class="textarea" rows="3" placeholder="Paste seller description (age, condition, pickup details)..."></textarea>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" type="button" data-close="modal-import">Cancel</button>
+        <button class="btn btn-primary" type="submit">AI-Rate &amp; Add to List</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Settings, Schedule & Sources Modal -->
+  <dialog id="modal-settings" class="modal modal-wide">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2>Sources, Nightly Schedule &amp; AI Engine</h2>
+        <button class="icon-btn" type="button" data-close="modal-settings" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body settings-grid">
+        <form id="form-settings" class="settings-section">
+          <h3>Nightly Crawler &amp; AI Settings</h3>
+          <div class="field-row">
+            <div class="field">
+              <label for="setting-suburb">Your Suburb</label>
+              <input id="setting-suburb" class="input" type="text" />
+            </div>
+            <div class="field">
+              <label for="setting-time">Nightly Run Time</label>
+              <input id="setting-time" class="input" type="time" value="02:00" />
+            </div>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="setting-tz">Timezone</label>
+              <input id="setting-tz" class="input" type="text" value="Australia/Melbourne" />
+            </div>
+            <div class="field">
+              <label for="setting-ai">AI Rating Engine</label>
+              <select id="setting-ai" class="select full-width">
+                <option value="local">Built-in Smart Scorer (Free / Instant)</option>
+                <option value="gemini">Google Gemini (requires GEMINI_API_KEY in .env)</option>
+                <option value="openai">OpenAI (requires OPENAI_API_KEY in .env)</option>
+                <option value="ollama">Local Ollama (127.0.0.1:11434)</option>
+              </select>
+            </div>
+          </div>
+          <p id="ai-provider-hint" class="helper-note"></p>
+          <div class="checkbox-row">
+            <label class="checkbox-label">
+              <input type="checkbox" id="setting-schedule-enabled" checked />
+              <span>Enable automatic nightly crawl</span>
+            </label>
+            <button class="btn btn-primary btn-sm" type="submit">Save Settings</button>
+          </div>
+        </form>
+
+        <div class="settings-section">
+          <h3>Crawled Sites</h3>
+          <div id="sources-list" class="sources-list"></div>
+
+          <form id="form-add-source" class="add-source-form">
+            <h4>Add Custom Site (Shopify Store or RSS Feed)</h4>
+            <div class="field-row">
+              <input id="source-name" class="input" type="text" placeholder="Store name (e.g., 99 Bikes)" required />
+              <select id="source-type" class="select">
+                <option value="shopify">Shopify Store</option>
+                <option value="rss">RSS / Atom Feed</option>
+              </select>
+            </div>
+            <div class="field-row">
+              <input id="source-url" class="input" type="url" placeholder="https://example.com.au" required />
+              <button class="btn btn-secondary btn-sm" type="submit">+ Add Source</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="settings-section">
+          <h3>Recent Crawl Runs</h3>
+          <div id="crawl-runs-list" class="runs-list"></div>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
