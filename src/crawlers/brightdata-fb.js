@@ -13,8 +13,8 @@ export function getBrightDataBudgetConfig() {
       : 20;
   return {
     monthlyBudget: Math.max(50, Number(process.env.BRIGHTDATA_MONTHLY_BUDGET) || 2500),
-    limitPerInput: Math.max(1, Math.min(10, Number(process.env.BRIGHTDATA_LIMIT_PER_ITEM) || 4)),
-    maxQueriesPerRun: Math.max(1, Math.min(15, Number(process.env.BRIGHTDATA_MAX_QUERIES_PER_RUN) || 8)),
+    limitPerInput: Math.max(1, Math.min(15, Number(process.env.BRIGHTDATA_LIMIT_PER_ITEM) || 8)),
+    maxQueriesPerRun: Math.max(1, Math.min(15, Number(process.env.BRIGHTDATA_MAX_QUERIES_PER_RUN) || 6)),
     minHoursBetweenRuns,
     configured: Boolean(process.env.BRIGHTDATA_API_TOKEN),
   };
@@ -177,8 +177,8 @@ export async function crawlBrightDataFacebook(source, watchItems, settings = {},
   }
   console.log(`[brightdata-fb] Triggered snapshot ${snapshotId} for ${inputs.length} query(ies): ${inputs.map((i) => `"${i.keyword}"`).join(', ')}`);
 
-  // Poll until snapshot is ready (max 12 minutes — Bright Data Marketplace jobs often take 5-9 min)
-  const deadline = Date.now() + 720000;
+  // Poll until snapshot is ready (max 15 minutes — Bright Data Marketplace jobs with 6 queries can take 8-12 min)
+  const deadline = Date.now() + 900000;
   let lastStatus = 'running';
   while (Date.now() < deadline) {
     await sleep(10000);
@@ -195,7 +195,7 @@ export async function crawlBrightDataFacebook(source, watchItems, settings = {},
   }
 
   if (lastStatus !== 'ready') {
-    throw new Error(`Bright Data snapshot ${snapshotId} timed out (still "${lastStatus}" after 12m)`);
+    throw new Error(`Bright Data snapshot ${snapshotId} timed out (still "${lastStatus}" after 15m)`);
   }
 
   const rawRows = await bdRequest(`/snapshot/${snapshotId}?format=json`, token);

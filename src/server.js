@@ -32,10 +32,21 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, '..', 'public');
 
 initDb();
-startOrReloadScheduler();
+startOrReloadScheduler({ runStartupCheck: true });
 
 const app = express();
-app.use(express.json({ limit: '1mb' }));
+app.use(express.json({ limit: '2mb' }));
+
+// Allow the local 1-click browser bookmarklet (when browsing FB Marketplace in your own browser)
+// to post visible listings to your local DealScout server.
+app.use('/api/listings/import-batch', (req, res, next) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  if (req.method === 'OPTIONS') return res.sendStatus(204);
+  next();
+});
+
 app.use(express.static(PUBLIC_DIR));
 
 function parseListField(val) {
@@ -189,6 +200,66 @@ app.post('/api/listings/import', async (req, res) => {
   saveDb();
 
   res.status(201).json({ listing });
+});
+
+// Batch import from the 1-click browser bookmarklet (deduplicates & AI-scores only new postings)
+app.post('/api/listings/import-batch', async (req, res) => {
+  const { items = [], sourceName = 'Facebook Marketplace (Browser Capture)' } = req.body || {};
+  if (!Array.isArray(items) || items.length === 0) {
+    return res.status(400).json({ error: 'Provide a non-empty items array.' });
+  }
+
+  const settings = getSettings();
+  const watchItems = listWatchItems().filter((w) => w.active);
+  const fallbackWatch =
+    watchItems.find((w) => w.id === 'watch-move-out-sale' || w.searchType === 'keyword') || watchItems[0];
+
+  let added = 0;
+  let updated = 0;
+
+  for (const raw of items.slice(0, 60)) {
+    const title = String(raw.title || '').trim();
+    const url = String(raw.url || '').trim();
+    if (!title || !url) continue;
+
+    const priceNum =
+      typeof raw.price === 'number'
+        ? raw.price
+        : (() => {
+            const m = String(raw.price || '').replace(/,/g, '').match(/(\d+(?:\.\d{1,2})?)/);
+            return m ? Number(m[1]) : null;
+          })();
+
+    const candidate = {
+      watchItemId: raw.watchItemId || fallbackWatch?.id || 'watch-move-out-sale',
+      sourceId: 'fb-marketplace-brightdata',
+      sourceName,
+      externalId: raw.externalId || `fb-cap-${url.replace(/[^a-z0-9]/gi, '').slice(-20)}`,
+      title,
+      description: String(raw.description || title).trim().slice(0, 900),
+      price: priceNum,
+      condition: 'Used (Facebook Marketplace)',
+      url,
+      imageUrl: String(raw.imageUrl || '').trim(),
+      location: String(raw.location || settings.suburb).trim(),
+      deliveryNote: 'Private seller on Facebook Marketplace — arrange pickup',
+      vendor: 'Facebook Marketplace Seller',
+    };
+
+    const upsertRes = upsertListing(candidate);
+    if (upsertRes.isNew || !upsertRes.listing.ai || upsertRes.priceDropped) {
+      const watchItem = getWatchItem(candidate.watchItemId) || fallbackWatch || { name: title, maxPrice: null, notes: '' };
+      upsertRes.listing.ai = await scoreListing(upsertRes.listing, watchItem, settings, {
+        priceDropped: upsertRes.priceDropped,
+        previousPrice: upsertRes.previousPrice,
+      });
+    }
+    if (upsertRes.isNew) added++;
+    else updated++;
+  }
+
+  saveDb();
+  res.status(201).json({ added, updated, totalProcessed: added + updated });
 });
 
 // Crawl trigger & live status

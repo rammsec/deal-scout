@@ -625,6 +625,12 @@ function openImportModal() {
     select.value = appState.selectedWatchId;
   }
   document.getElementById('import-location').value = appState.settings?.suburb || 'Blackburn VIC 3130';
+
+  const endpoint = `${window.location.origin}/api/listings/import-batch`;
+  const bmCode = `javascript:(()=>{const seen=new Set(),items=[];document.querySelectorAll('a[href*="/marketplace/item/"]').forEach(a=>{const url=a.href.split('?')[0];if(seen.has(url))return;seen.add(url);const lines=(a.innerText||'').split('\\n').map(s=>s.trim()).filter(Boolean);const price=lines.find(l=>/^\\$|^AU\\$|^Free$/i.test(l))||'';const title=lines.find(l=>l!==price&&l.length>3)||lines[0]||'';const loc=lines.find(l=>/,\\s*(VIC|NSW|QLD|AU)/i.test(l))||'Melbourne, VIC';const img=a.querySelector('img')?.src||'';if(title)items.push({title,price,location:loc,url,imageUrl:img});});if(!items.length){alert('No Facebook Marketplace items visible on this page.');return;}fetch(${JSON.stringify(endpoint)},{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items})}).then(r=>r.json()).then(d=>alert('DealScout imported '+d.added+' new listings ('+d.updated+' already in DB).')).catch(e=>alert('Make sure DealScout is running locally on '+${JSON.stringify(window.location.origin)}+' ('+e.message+')'));})();`;
+  const bmLink = document.getElementById('bookmarklet-link');
+  if (bmLink) bmLink.href = bmCode;
+
   document.getElementById('modal-import').showModal();
 }
 
